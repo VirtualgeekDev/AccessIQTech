@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 require_once '../config/database.php';
 require_once '../middleware/auth.php';
 require_once '../config/security.php';
+require_once (file_exists(__DIR__ . '/../services/PayzinkService.php') ? __DIR__ . '/../services/PayzinkService.php' : __DIR__ . '/../backend/services/PayzinkService.php');
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -59,7 +60,7 @@ try {
         exit();
     }
     
-    if (!in_array($paymentMethod, ['stripe', 'paypal', 'none'])) {
+    if (!in_array($paymentMethod, ['stripe', 'paypal', 'payzink', 'none'])) {
         http_response_code(400);
         echo json_encode(['error' => 'Invalid payment method']);
         exit();
@@ -99,6 +100,72 @@ try {
     $paymentResult = null;
     
     if ($paymentRequired && !$skipPayment) {
+        if ($paymentMethod === 'payzink') {
+            $payzink = new PayzinkService($db, $security);
+            if (!$payzink->isEnabled()) {
+                http_response_code(503);
+                echo json_encode(['error' => 'Payzink payment processing is not currently available']);
+                exit();
+            }
+            if (!$payzink->isConfigured()) {
+                http_response_code(503);
+                echo json_encode(['error' => 'Payzink payment processing is not properly configured']);
+                exit();
+            }
+            
+            $merchantOrderRef = PayzinkService::generateMerchantOrderRef('SUB');
+            $paymentResult = $payzink->createHostedPayment([
+                'internal_order_id' => $merchantOrderRef,
+                'merchant_order_ref' => $merchantOrderRef,
+                'source_flow' => 'checkout',
+                'user_id' => $user['id'],
+                'plan_id' => $planId,
+                'billing_cycle' => $billingCycle,
+                'amount' => $amount,
+                'currency' => 'USD',
+                'customer_email' => $user['email'],
+                'customer_name' => $paymentData['name'] ?? ($user['name'] ?? ''),
+                'customer_country' => $paymentData['country'] ?? '',
+                'customer_city' => $paymentData['city'] ?? '',
+                'customer_address' => $paymentData['address'] ?? '',
+                'customer_zip' => $paymentData['postalCode'] ?? '',
+                'customer_ip' => filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ? $_SERVER['REMOTE_ADDR'] : '',
+                'extra' => [
+                    'planId' => (string)$planId,
+                    'planName' => substr((string)$plan['name'], 0, 80),
+                    'billingCycle' => $billingCycle,
+                    'userId' => (string)$user['id']
+                ]
+            ]);
+            
+            if (!$paymentResult || !$paymentResult['success']) {
+                http_response_code(400);
+                echo json_encode(['error' => $paymentResult['error'] ?? 'Payzink payment initialization failed']);
+                exit();
+            }
+            
+            $security->logSecurityEvent('payzink_checkout_initiated', [
+                'user_id' => $user['id'],
+                'plan_id' => $planId,
+                'billing_cycle' => $billingCycle,
+                'merchant_order_ref' => $merchantOrderRef,
+                'reference' => $paymentResult['reference']
+            ]);
+            
+            // Subscription will only be activated upon verified PAYMENT.PURCHASED / PAYMENT.CAPTURED webhook
+            echo json_encode([
+                'success' => true,
+                'requires_redirect' => true,
+                'redirect_url' => $paymentResult['redirect_url'],
+                'checkout_url' => $paymentResult['checkout_url'],
+                'order_id' => $merchantOrderRef,
+                'reference' => $paymentResult['reference'],
+                'status' => 'pending',
+                'message' => 'Redirecting to Payzink secure checkout...'
+            ]);
+            exit();
+        }
+        
         if ($paymentMethod === 'stripe') {
             $paymentResult = processStripePayment($paymentData, $amount, $user, $plan, $billingCycle);
         } elseif ($paymentMethod === 'paypal') {

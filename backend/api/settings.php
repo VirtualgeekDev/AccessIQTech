@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 require_once '../config/database.php';
 require_once '../middleware/auth.php';
 require_once '../config/security.php';
+require_once __DIR__ . '/../config/payzink.php';
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -70,7 +71,7 @@ function handleGetSettings($category = null) {
         if ($category && $category !== 'settings') {
             switch ($category) {
                 case 'payment':
-                    $whereClause = "WHERE setting_key LIKE 'stripe_%' OR setting_key LIKE 'paypal_%'";
+                    $whereClause = "WHERE setting_key LIKE 'stripe_%' OR setting_key LIKE 'paypal_%' OR setting_key LIKE 'payzink_%'";
                     break;
                 case 'email':
                     $whereClause = "WHERE setting_key LIKE 'smtp_%' OR setting_key = 'support_email'";
@@ -275,11 +276,15 @@ function handleGetPublicSettings() {
             $settings[$row['setting_key']] = $value;
         }
         
+        $payzinkConfig = PayzinkConfig::load($db, $security);
+        
         echo json_encode([
             'success' => true,
             'settings' => [
                 'stripe_enabled' => $settings['stripe_enabled'] ?? true,
                 'paypal_enabled' => $settings['paypal_enabled'] ?? true,
+                'payzink_enabled' => $payzinkConfig['enabled'] && $payzinkConfig['configured'],
+                'payzink_mode' => $payzinkConfig['mode'],
                 'trial_length_days' => $settings['trial_length_days'] ?? 14,
                 'payment_required' => $settings['payment_required'] ?? true
             ]

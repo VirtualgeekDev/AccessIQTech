@@ -9,7 +9,8 @@ const PrivateCheckout: React.FC = () => {
   const [orderComplete, setOrderComplete] = useState(false);
   const [paymentSettings, setPaymentSettings] = useState({
     stripeEnabled: false,
-    paypalEnabled: false
+    paypalEnabled: false,
+    payzinkEnabled: false
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
   
@@ -44,21 +45,24 @@ const PrivateCheckout: React.FC = () => {
           if (data.success && data.settings) {
             setPaymentSettings({
               stripeEnabled: data.settings.stripe_enabled || false,
-              paypalEnabled: data.settings.paypal_enabled || false
+              paypalEnabled: data.settings.paypal_enabled || false,
+              payzinkEnabled: Boolean(data.settings.payzink_enabled)
             });
             
             // Set default payment method to the first enabled option
-            if (data.settings.stripe_enabled && !data.settings.paypal_enabled) {
+            if (data.settings.stripe_enabled) {
               setFormData(prev => ({ ...prev, paymentMethod: 'stripe' }));
-            } else if (!data.settings.stripe_enabled && data.settings.paypal_enabled) {
+            } else if (data.settings.paypal_enabled) {
               setFormData(prev => ({ ...prev, paymentMethod: 'paypal' }));
+            } else if (data.settings.payzink_enabled) {
+              setFormData(prev => ({ ...prev, paymentMethod: 'payzink' }));
             }
           }
         }
       } catch (error) {
         console.error('Failed to fetch payment settings:', error);
-        // Default to both enabled if fetch fails
-        setPaymentSettings({ stripeEnabled: true, paypalEnabled: true });
+        // Default to existing gateways if fetch fails
+        setPaymentSettings({ stripeEnabled: true, paypalEnabled: true, payzinkEnabled: false });
       } finally {
         setSettingsLoading(false);
       }
@@ -131,6 +135,11 @@ const PrivateCheckout: React.FC = () => {
 
       if (!response.ok) {
         throw new Error(result.error || 'Order processing failed');
+      }
+
+      if (result.success && result.requires_redirect && result.redirect_url) {
+        window.location.href = result.redirect_url;
+        return;
       }
 
       if (result.success) {
@@ -366,6 +375,23 @@ const PrivateCheckout: React.FC = () => {
                       </label>
                     )}
                     
+                    {!settingsLoading && paymentSettings.payzinkEnabled && (
+                      <label className="flex items-center p-2 sm:p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50">
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          value="payzink"
+                          checked={formData.paymentMethod === 'payzink'}
+                          onChange={handleInputChange}
+                          className="mr-3"
+                        />
+                        <div className="w-8 h-5 bg-brand-dark rounded mr-3 flex items-center justify-center">
+                          <span className="text-brand-accent text-xs font-bold">PZ</span>
+                        </div>
+                        <span className="text-sm font-medium">Payzink Hosted Checkout (Card)</span>
+                      </label>
+                    )}
+                    
                     {settingsLoading && (
                       <div className="flex items-center justify-center p-4">
                         <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-accent"></div>
@@ -373,7 +399,7 @@ const PrivateCheckout: React.FC = () => {
                       </div>
                     )}
                     
-                    {!settingsLoading && !paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled && (
+                    {!settingsLoading && !paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled && !paymentSettings.payzinkEnabled && (
                       <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
                         <p className="text-red-700 text-sm">No payment methods are currently available. Please contact support.</p>
                       </div>
@@ -388,7 +414,7 @@ const PrivateCheckout: React.FC = () => {
                 
                 <button
                   type="submit"
-                  disabled={isProcessing || settingsLoading || (!paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled)}
+                  disabled={isProcessing || settingsLoading || (!paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled && !paymentSettings.payzinkEnabled)}
                   className="w-full bg-brand-accent hover:bg-yellow-400 text-brand-dark font-semibold py-3 sm:py-4 px-4 sm:px-6 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2 text-sm sm:text-base"
                 >
                   <Lock className="h-5 w-5" />

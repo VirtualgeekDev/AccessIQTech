@@ -25,6 +25,7 @@ import Billing from './pages/Billing';
 import AdminPanel from './pages/AdminPanel';
 import Checkout from './pages/Checkout';
 import PrivateCheckout from './pages/PrivateCheckout';
+import PayzinkCallback from './pages/PayzinkCallback';
 import Subscription from './pages/Subscription';
 import Privacy from './pages/Privacy';
 import Terms from './pages/Terms';
@@ -59,6 +60,7 @@ function App() {
               {/* Standalone pages without header/footer */}
               <Route path="/private-checkout" element={<PrivateCheckout />} />
               <Route path="/subscription" element={<Subscription />} />
+              <Route path="/payment/payzink/callback" element={<AppLayout><PayzinkCallback /></AppLayout>} />
               
               {/* All other routes with header/footer */}
               <Route path="/" element={<AppLayout><Home /></AppLayout>} />

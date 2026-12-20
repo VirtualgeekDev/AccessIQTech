@@ -3,6 +3,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 interface PaymentSettings {
   stripeEnabled: boolean;
   paypalEnabled: boolean;
+  payzinkEnabled: boolean;
+  payzinkMode: string;
   paymentRequired: boolean;
   stripePublishableKey: string;
   stripeSecretKey: string;
@@ -165,6 +167,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>({
     stripeEnabled: false,
     paypalEnabled: false,
+    payzinkEnabled: false,
+    payzinkMode: 'sandbox',
     paymentRequired: true,
     stripePublishableKey: 'pk_test_example',
     stripeSecretKey: 'sk_test_example',
@@ -200,6 +204,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...prev,
             stripeEnabled: data.settings.stripe_enabled,
             paypalEnabled: data.settings.paypal_enabled,
+            payzinkEnabled: Boolean(data.settings.payzink_enabled),
+            payzinkMode: data.settings.payzink_mode || 'sandbox',
             paymentRequired: data.settings.payment_required
           }));
           

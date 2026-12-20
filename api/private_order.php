@@ -19,6 +19,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 require_once '../config/database.php';
 require_once '../config/security.php';
+require_once (file_exists(__DIR__ . '/../services/PayzinkService.php') ? __DIR__ . '/../services/PayzinkService.php' : __DIR__ . '/../backend/services/PayzinkService.php');
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -59,7 +60,10 @@ try {
     $paymentMethod = $security->sanitizeInput($input['paymentMethod'] ?? '');
     $product = $security->sanitizeInput($input['product'] ?? '');
     $price = (float)($input['price'] ?? 0);
-    $currency = $security->sanitizeInput($input['currency'] ?? 'USD');
+    $currencyRaw = $security->sanitizeInput($input['currency'] ?? 'USD');
+    $currency = ($paymentMethod === 'payzink')
+        ? PayzinkService::normalizeCurrency($currencyRaw)
+        : $currencyRaw;
     $timestamp = $input['timestamp'] ?? date('Y-m-d H:i:s');
     
     // Validation
@@ -73,7 +77,7 @@ try {
         $errors['fullName'] = 'Full name is required';
     }
     
-    if (!in_array($paymentMethod, ['stripe', 'paypal'])) {
+    if (!in_array($paymentMethod, ['stripe', 'paypal', 'payzink'])) {
         $errors['paymentMethod'] = 'Invalid payment method';
     }
     
@@ -81,7 +85,7 @@ try {
         $errors['price'] = 'Invalid price amount';
     }
     
-    if (!in_array($currency, ['USD', 'EUR', 'GBP', 'CAD'])) {
+    if (!in_array($currency, ['USD', 'EUR', 'GBP', 'CAD', 'AED'])) {
         $errors['currency'] = 'Unsupported currency';
     }
     
@@ -96,6 +100,92 @@ try {
     if (!$security->checkRateLimit("private_order_{$clientIp}", 5, 3600)) {
         http_response_code(429);
         echo json_encode(['error' => 'Too many order attempts. Please try again later.']);
+        exit();
+    }
+    
+    // Payzink Hosted Checkout flow (never marks order paid until verified webhook / API check)
+    if ($paymentMethod === 'payzink') {
+        $payzink = new PayzinkService($db, $security);
+        if (!$payzink->isEnabled()) {
+            http_response_code(503);
+            echo json_encode(['error' => 'Payzink payment processing is currently disabled']);
+            exit();
+        }
+        if (!$payzink->isConfigured()) {
+            http_response_code(503);
+            echo json_encode(['error' => 'Payzink is not properly configured']);
+            exit();
+        }
+        
+        $orderId = PayzinkService::generateMerchantOrderRef('ORD');
+        $orderData = [
+            'order_id' => $orderId,
+            'email' => $email,
+            'full_name' => $fullName,
+            'phone' => $phone,
+            'adult_pack' => $adultPack,
+            'product' => $product,
+            'price' => $price,
+            'currency' => $currency,
+            'payment_method' => 'payzink',
+            'ip_address' => $clientIp,
+            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? 'unknown'
+        ];
+        
+        $paymentResult = $payzink->createHostedPayment([
+            'internal_order_id' => $orderId,
+            'merchant_order_ref' => $orderId,
+            'source_flow' => 'private_checkout',
+            'amount' => $price,
+            'currency' => $currency,
+            'customer_email' => $email,
+            'customer_name' => $fullName,
+            'customer_phone' => $phone,
+            'customer_ip' => filter_var($clientIp, FILTER_VALIDATE_IP) ? $clientIp : '',
+            'extra' => [
+                'product' => substr($product, 0, 120),
+                'adultPack' => $adultPack ? 'yes' : 'no'
+            ]
+        ]);
+        
+        if (!$paymentResult || !$paymentResult['success']) {
+            storePaymentRecord($orderData, 'failed', $paymentResult['error'] ?? 'Payment initialization failed');
+            http_response_code(400);
+            echo json_encode([
+                'error' => $paymentResult['error'] ?? 'Payment initialization failed',
+                'order_id' => $orderId
+            ]);
+            exit();
+        }
+        
+        // Store pending payment attempt (status becomes completed only via verified webhook / API info)
+        storePaymentRecord($orderData, 'pending', null, [
+            'provider' => 'payzink',
+            'transaction_id' => $paymentResult['reference'],
+            'state' => $paymentResult['state'],
+            'mode' => $paymentResult['mode'] ?? $payzink->getMode()
+        ]);
+        
+        $security->logSecurityEvent('private_order_initiated', [
+            'order_id' => $orderId,
+            'payment_method' => 'payzink',
+            'amount' => $price,
+            'currency' => $currency,
+            'reference' => $paymentResult['reference']
+        ]);
+        
+        echo json_encode([
+            'success' => true,
+            'order_id' => $orderId,
+            'status' => 'pending',
+            'message' => 'Redirecting to Payzink secure checkout...',
+            'payment_method' => 'payzink',
+            'transaction_id' => $paymentResult['reference'],
+            'reference' => $paymentResult['reference'],
+            'redirect_url' => $paymentResult['redirect_url'],
+            'checkout_url' => $paymentResult['checkout_url'],
+            'requires_redirect' => true
+        ]);
         exit();
     }
     
@@ -202,8 +292,8 @@ function createPaymentsTable() {
                 product VARCHAR(255) NOT NULL,
                 price DECIMAL(10,2) NOT NULL,
                 currency VARCHAR(3) NOT NULL,
-                payment_method ENUM('stripe', 'paypal') NOT NULL,
-                payment_status ENUM('pending', 'completed', 'failed', 'refunded') DEFAULT 'pending',
+                payment_method ENUM('stripe', 'paypal', 'payzink') NOT NULL,
+                payment_status ENUM('pending', 'authorised', 'completed', 'failed', 'cancelled', 'partially_refunded', 'refunded', 'reversed') DEFAULT 'pending',
                 transaction_id VARCHAR(255) NULL,
                 gateway_response JSON NULL,
                 ip_address VARCHAR(45) NULL,

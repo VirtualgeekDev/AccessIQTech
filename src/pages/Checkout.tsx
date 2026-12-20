@@ -11,7 +11,7 @@ const Checkout: React.FC = () => {
   
   const [selectedPlan, setSelectedPlan] = useState<any>(null);
   const [billing, setBilling] = useState<'monthly' | 'annual'>('monthly');
-  const [paymentMethod, setPaymentMethod] = useState<'stripe' | 'paypal'>('stripe');
+  const [paymentMethod, setPaymentMethod] = useState<'stripe' | 'paypal' | 'payzink'>('stripe');
   const [isProcessing, setIsProcessing] = useState(false);
   const [formData, setFormData] = useState({
     cardNumber: '',
@@ -48,6 +48,8 @@ const Checkout: React.FC = () => {
       setPaymentMethod('stripe');
     } else if (paymentSettings.paypalEnabled) {
       setPaymentMethod('paypal');
+    } else if (paymentSettings.payzinkEnabled) {
+      setPaymentMethod('payzink');
     }
   }, [paymentSettings]);
 
@@ -62,7 +64,7 @@ const Checkout: React.FC = () => {
     e.preventDefault();
     setIsProcessing(true);
     
-    const isPaymentMethodActive = paymentSettings.stripeEnabled || paymentSettings.paypalEnabled;
+    const isPaymentMethodActive = paymentSettings.stripeEnabled || paymentSettings.paypalEnabled || paymentSettings.payzinkEnabled;
     
     // If payment is not required or payment gateways are deactivated, start trial directly
     if (!paymentSettings.paymentRequired || !isPaymentMethodActive) {
@@ -139,6 +141,11 @@ const Checkout: React.FC = () => {
 
       if (!response.ok) {
         throw new Error(data.error || 'Payment processing failed');
+      }
+
+      if (data.success && data.requires_redirect && data.redirect_url) {
+        window.location.href = data.redirect_url;
+        return;
       }
 
       if (data.success) {
@@ -282,7 +289,7 @@ const Checkout: React.FC = () => {
               <h2 className="text-xl font-semibold text-gray-900 mb-6">Payment Information</h2>
               
               <form onSubmit={handleSubmit}>
-                {!paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled ? (
+                {!paymentSettings.stripeEnabled && !paymentSettings.paypalEnabled && !paymentSettings.payzinkEnabled ? (
                   <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-center space-x-3">
                     <Shield className="h-6 w-6 text-amber-600 flex-shrink-0" />
                     <p className="text-amber-800 font-medium text-sm sm:text-base">
@@ -339,8 +346,39 @@ const Checkout: React.FC = () => {
                             <span>PayPal</span>
                           </label>
                         )}
+
+                        {paymentSettings.payzinkEnabled && (
+                          <label className="flex items-center p-3 border rounded-lg cursor-pointer hover:bg-gray-50">
+                            <input
+                              type="radio"
+                              name="paymentMethod"
+                              value="payzink"
+                              checked={paymentMethod === 'payzink'}
+                              onChange={(e) => setPaymentMethod(e.target.value as 'payzink')}
+                              className="mr-3"
+                            />
+                            <div className="w-8 h-5 bg-brand-dark rounded mr-3 flex items-center justify-center">
+                              <span className="text-brand-accent text-xs font-bold">PZ</span>
+                            </div>
+                            <span>Payzink Hosted Checkout (Card)</span>
+                          </label>
+                        )}
                       </div>
                     </div>
+
+                    {paymentMethod === 'payzink' && (
+                      <div className="bg-gray-100 rounded-lg p-6 mb-6 text-center">
+                        <div className="w-20 h-12 bg-brand-dark rounded mx-auto mb-4 flex items-center justify-center">
+                          <span className="text-brand-accent text-lg font-bold">PZ</span>
+                        </div>
+                        <p className="text-gray-700 font-medium mb-2">
+                          Secure Hosted Checkout by Payzink
+                        </p>
+                        <p className="text-gray-600 text-sm">
+                          You will be redirected to Payzink to complete your payment securely with 3D Secure protection. Your order will only be confirmed once payment is verified.
+                        </p>
+                      </div>
+                    )}
 
                     {paymentMethod === 'stripe' && (
                       <div className="grid grid-cols-1 gap-4 mb-6">
