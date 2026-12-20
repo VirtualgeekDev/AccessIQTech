@@ -382,22 +382,22 @@ function validateSettingValue($value, $type, $key) {
             switch ($key) {
                 case 'support_email':
                 case 'smtp_username':
-                    return filter_var($value, FILTER_VALIDATE_EMAIL) !== false;
+                    return filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? $value : false;
                     
                 case 'smtp_host':
-                    return !empty(trim($value));
+                    return !empty(trim($value)) ? trim($value) : false;
                     
                 case 'smtp_encryption':
-                    return in_array($value, ['tls', 'ssl', 'none']);
+                    return in_array($value, ['tls', 'ssl', 'none'], true) ? $value : false;
                     
                 case 'google_analytics_id':
-                    return empty($value) || preg_match('/^(G-|UA-|GT-)/', $value);
+                    return (empty($value) || preg_match('/^(G-|UA-|GT-)/', $value)) ? $value : false;
 
                 case 'payzink_mode':
                     return in_array(strtolower(trim($value)), ['sandbox', 'production'], true) ? strtolower(trim($value)) : false;
                     
                 default:
-                    return true;
+                    return $value;
             }
     }
 }
