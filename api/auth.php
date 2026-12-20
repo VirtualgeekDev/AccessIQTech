@@ -43,9 +43,6 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-$security = SecurityManager::getInstance();
-$db = Database::getInstance();
-
 // Parse the request path to determine the action
 $requestUri = $_SERVER['REQUEST_URI'];
 $path = parse_url($requestUri, PHP_URL_PATH);
@@ -55,6 +52,8 @@ $pathParts = explode('/', trim($path, '/'));
 $action = end($pathParts);
 
 try {
+    $security = SecurityManager::getInstance();
+    $db = Database::getInstance();
     switch ($action) {
         case 'signup':
             handleSignup();

@@ -38,6 +38,12 @@ if (!function_exists('dbEnvValue')) {
         if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
             return $_SERVER[$key];
         }
+        if (function_exists('apache_getenv')) {
+            $aval = @apache_getenv($key);
+            if ($aval !== false && $aval !== '') {
+                return $aval;
+            }
+        }
         return $default;
     }
 }
@@ -54,25 +60,48 @@ class Database {
         $password = dbEnvValue('DB_PASS');
         $charset = dbEnvValue('DB_CHARSET', 'utf8mb4');
         
-        // Support DATABASE_URL (e.g. Hostinger MySQL connection string: mysql://user:pass@host:3306/dbname)
+        // Support DATABASE_URL (e.g. mysql://user:pass@host:3306/dbname)
+        // Handles both percent-encoded and unencoded '@' inside password.
         $databaseUrl = dbEnvValue('DATABASE_URL');
         if ($databaseUrl) {
-            $parts = parse_url($databaseUrl);
-            if ($parts !== false) {
-                if ($host === null && !empty($parts['host'])) {
-                    $host = $parts['host'];
+            $parsed = null;
+            if (preg_match('/^mysql:\/\/(.+)@([^@\/:?#]+)(?::(\d+))?(?:\/([^?#]*))?/i', $databaseUrl, $m)) {
+                $userInfo = $m[1];
+                $colonPos = strpos($userInfo, ':');
+                $parsed = [
+                    'user' => $colonPos !== false ? substr($userInfo, 0, $colonPos) : $userInfo,
+                    'pass' => $colonPos !== false ? substr($userInfo, $colonPos + 1) : '',
+                    'host' => $m[2],
+                    'port' => $m[3] ?? '',
+                    'path' => $m[4] ?? '',
+                ];
+            } else {
+                $parts = parse_url($databaseUrl);
+                if ($parts !== false) {
+                    $parsed = [
+                        'user' => $parts['user'] ?? '',
+                        'pass' => $parts['pass'] ?? '',
+                        'host' => $parts['host'] ?? '',
+                        'port' => isset($parts['port']) ? (string)$parts['port'] : '',
+                        'path' => isset($parts['path']) ? ltrim($parts['path'], '/') : '',
+                    ];
                 }
-                if ($port === null && !empty($parts['port'])) {
-                    $port = (string)$parts['port'];
+            }
+            if ($parsed !== null) {
+                if ($host === null && $parsed['host'] !== '') {
+                    $host = $parsed['host'];
                 }
-                if ($dbname === null && !empty($parts['path'])) {
-                    $dbname = ltrim($parts['path'], '/');
+                if ($port === null && $parsed['port'] !== '') {
+                    $port = $parsed['port'];
                 }
-                if ($username === null && isset($parts['user'])) {
-                    $username = rawurldecode($parts['user']);
+                if ($dbname === null && $parsed['path'] !== '') {
+                    $dbname = $parsed['path'];
                 }
-                if ($password === null && isset($parts['pass'])) {
-                    $password = rawurldecode($parts['pass']);
+                if ($username === null && $parsed['user'] !== '') {
+                    $username = rawurldecode($parsed['user']);
+                }
+                if ($password === null && $parsed['pass'] !== '') {
+                    $password = rawurldecode($parsed['pass']);
                 }
             }
         }

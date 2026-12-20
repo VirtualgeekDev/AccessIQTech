@@ -31,11 +31,10 @@ if (($action === 'payzink' || $action === 'payzink.php') && !empty($_GET['action
     $action = strtolower(trim((string)$_GET['action']));
 }
 
-$db = Database::getInstance();
-$security = SecurityManager::getInstance();
-$payzink = new PayzinkService($db, $security);
-
 try {
+    $db = Database::getInstance();
+    $security = SecurityManager::getInstance();
+    $payzink = new PayzinkService($db, $security);
     if ($action === 'status' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         $ref = trim((string)($_GET['ref'] ?? ($_GET['reference'] ?? '')));
         $orderRef = trim((string)($_GET['order'] ?? ($_GET['order_id'] ?? '')));
