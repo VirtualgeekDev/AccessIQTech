@@ -104,41 +104,61 @@ class PayzinkConfig {
             }
         }
 
+        // Determine whether credentials were explicitly saved via Admin Panel DB settings
+        $dbPk = trim((string)($dbSettings['payzink_publishable_key'] ?? ''));
+        $dbSk = trim((string)($dbSettings['payzink_secret_key'] ?? ''));
+        $dbWh = trim((string)($dbSettings['payzink_webhook_secret'] ?? ''));
+        $useDbCredentials = ($dbPk !== '' && $dbSk !== '');
+
         // Resolve mode (default sandbox for safety)
-        $modeRaw = strtolower(trim((string)payzinkEnv('PAYZINK_MODE', $dbSettings['payzink_mode'] ?? 'sandbox')));
+        if ($useDbCredentials && isset($dbSettings['payzink_mode']) && trim((string)$dbSettings['payzink_mode']) !== '') {
+            $modeRaw = strtolower(trim((string)$dbSettings['payzink_mode']));
+        } else {
+            $modeRaw = strtolower(trim((string)payzinkEnv('PAYZINK_MODE', $dbSettings['payzink_mode'] ?? 'sandbox')));
+        }
         $mode = ($modeRaw === 'production' || $modeRaw === 'live') ? 'production' : 'sandbox';
 
         // Resolve enabled flag (default false so live payments are never activated silently)
-        $enabledEnv = payzinkEnv('PAYZINK_ENABLED', null);
-        if ($enabledEnv !== null && $enabledEnv !== '') {
-            $enabled = filter_var($enabledEnv, FILTER_VALIDATE_BOOLEAN);
-        } elseif (isset($dbSettings['payzink_enabled'])) {
+        if ($useDbCredentials && isset($dbSettings['payzink_enabled'])) {
             $enabled = filter_var($dbSettings['payzink_enabled'], FILTER_VALIDATE_BOOLEAN);
         } else {
-            $enabled = false;
+            $enabledEnv = payzinkEnv('PAYZINK_ENABLED', null);
+            if ($enabledEnv !== null && $enabledEnv !== '') {
+                $enabled = filter_var($enabledEnv, FILTER_VALIDATE_BOOLEAN);
+            } elseif (isset($dbSettings['payzink_enabled'])) {
+                $enabled = filter_var($dbSettings['payzink_enabled'], FILTER_VALIDATE_BOOLEAN);
+            } else {
+                $enabled = false;
+            }
         }
 
         // Select separate sandbox vs production credentials
-        if ($mode === 'sandbox') {
+        if ($useDbCredentials) {
+            $publishableKey = $dbPk;
+            $secretKey = $dbSk;
+            $webhookSecret = $dbWh;
+            $defaultApiBase = ($mode === 'production') ? self::PRODUCTION_API_BASE : self::SANDBOX_API_BASE;
+            $defaultPaymentBase = ($mode === 'production') ? self::PRODUCTION_PAYMENT_BASE : self::SANDBOX_PAYMENT_BASE;
+        } elseif ($mode === 'sandbox') {
             $publishableKey = payzinkEnv('PAYZINK_SANDBOX_PUBLISHABLE_KEY', '');
             $secretKey = payzinkEnv('PAYZINK_SANDBOX_SECRET_KEY', '');
             $webhookSecret = payzinkEnv('PAYZINK_SANDBOX_WEBHOOK_SECRET', '');
 
             // Allow generic env vars ONLY when key prefix matches sandbox (pk_test_ / sk_test_)
             if ($publishableKey === '') {
-                $genericPk = payzinkEnv('PAYZINK_PUBLISHABLE_KEY', $dbSettings['payzink_publishable_key'] ?? '');
+                $genericPk = payzinkEnv('PAYZINK_PUBLISHABLE_KEY', $dbPk);
                 if (strpos($genericPk, 'pk_test_') === 0) {
                     $publishableKey = $genericPk;
                 }
             }
             if ($secretKey === '') {
-                $genericSk = payzinkEnv('PAYZINK_SECRET_KEY', $dbSettings['payzink_secret_key'] ?? '');
+                $genericSk = payzinkEnv('PAYZINK_SECRET_KEY', $dbSk);
                 if (strpos($genericSk, 'sk_test_') === 0) {
                     $secretKey = $genericSk;
                 }
             }
             if ($webhookSecret === '') {
-                $genericWh = payzinkEnv('PAYZINK_WEBHOOK_SECRET', $dbSettings['payzink_webhook_secret'] ?? '');
+                $genericWh = payzinkEnv('PAYZINK_WEBHOOK_SECRET', $dbWh);
                 if ($genericWh !== '') {
                     $webhookSecret = $genericWh;
                 }
@@ -146,9 +166,9 @@ class PayzinkConfig {
             $defaultApiBase = self::SANDBOX_API_BASE;
             $defaultPaymentBase = self::SANDBOX_PAYMENT_BASE;
         } else {
-            $publishableKey = payzinkEnv('PAYZINK_PUBLISHABLE_KEY', $dbSettings['payzink_publishable_key'] ?? '');
-            $secretKey = payzinkEnv('PAYZINK_SECRET_KEY', $dbSettings['payzink_secret_key'] ?? '');
-            $webhookSecret = payzinkEnv('PAYZINK_WEBHOOK_SECRET', $dbSettings['payzink_webhook_secret'] ?? '');
+            $publishableKey = payzinkEnv('PAYZINK_PUBLISHABLE_KEY', $dbPk);
+            $secretKey = payzinkEnv('PAYZINK_SECRET_KEY', $dbSk);
+            $webhookSecret = payzinkEnv('PAYZINK_WEBHOOK_SECRET', $dbWh);
             $defaultApiBase = self::PRODUCTION_API_BASE;
             $defaultPaymentBase = self::PRODUCTION_PAYMENT_BASE;
         }

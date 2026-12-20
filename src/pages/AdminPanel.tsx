@@ -95,6 +95,11 @@ const AdminPanel: React.FC = () => {
     paypal_client_id: '',
     paypal_secret: '',
     paypal_webhook_id: '',
+    payzink_enabled: false,
+    payzink_mode: 'sandbox',
+    payzink_publishable_key: '',
+    payzink_secret_key: '',
+    payzink_webhook_secret: '',
     payment_required: true
   });
 
@@ -633,7 +638,8 @@ const AdminPanel: React.FC = () => {
         setTimeout(() => setSaveStatus('idle'), 3000);
       } else {
         setSaveStatus('error');
-        alert(data.error || 'Failed to save settings');
+        const errMsg = data.error || (data.errors ? Object.entries(data.errors).map(([k, v]) => `${k}: ${v}`).join('\n') : 'Failed to save settings');
+        alert(errMsg);
         setTimeout(() => setSaveStatus('idle'), 3000);
       }
     } catch (error) {
@@ -643,7 +649,7 @@ const AdminPanel: React.FC = () => {
     }
   };
 
-  const testConnection = async (service: 'stripe' | 'paypal' | 'email') => {
+  const testConnection = async (service: 'stripe' | 'paypal' | 'payzink' | 'email') => {
     setTestResults(prev => ({ ...prev, [service]: { testing: true } }));
     
     try {
@@ -654,6 +660,9 @@ const AdminPanel: React.FC = () => {
           break;
         case 'paypal':
           endpoint = '/api/settings?test=paypal';
+          break;
+        case 'payzink':
+          endpoint = '/api/settings?test=payzink';
           break;
         case 'email':
           endpoint = '/api/settings?test=email';
@@ -696,10 +705,27 @@ const AdminPanel: React.FC = () => {
     alert('Copied to clipboard!');
   };
 
-  const generateWebhookUrl = (provider: 'stripe' | 'paypal') => {
+  const generateWebhookUrl = (provider: 'stripe' | 'paypal' | 'payzink') => {
     const baseUrl = window.location.origin;
+    if (provider === 'payzink') {
+      return `${baseUrl}/api/webhooks/payzink`;
+    }
     return `${baseUrl}/api/webhooks/${provider}.php`;
   };
+
+  const generatePayzinkCallbackUrl = () => {
+    return `${window.location.origin}/payment/payzink/callback`;
+  };
+
+  const payzinkKeyMismatch = (() => {
+    const pk = (paymentSettings.payzink_publishable_key || '').trim();
+    const sk = (paymentSettings.payzink_secret_key || '').trim();
+    if (!pk && !sk) return false;
+    if (paymentSettings.payzink_mode === 'production') {
+      return pk.startsWith('pk_test_') || sk.startsWith('sk_test_');
+    }
+    return pk.startsWith('pk_live_') || sk.startsWith('sk_live_');
+  })();
 
   return (
     <div className="min-h-screen bg-gray-50 py-8 animate-fade-in">
@@ -782,7 +808,7 @@ const AdminPanel: React.FC = () => {
             {/* Quick Actions */}
             <div className="bg-white rounded-lg shadow p-6">
               <h2 className="text-xl font-semibold text-gray-900 mb-4">Quick Actions</h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <button
                   onClick={() => testConnection('stripe')}
                   className="flex items-center space-x-2 p-4 border border-gray-300 rounded-lg hover:bg-gray-50"
@@ -797,6 +823,14 @@ const AdminPanel: React.FC = () => {
                 >
                   <TestTube className="h-5 w-5 text-blue-600" />
                   <span>Test PayPal Connection</span>
+                </button>
+
+                <button
+                  onClick={() => testConnection('payzink')}
+                  className="flex items-center space-x-2 p-4 border border-gray-300 rounded-lg hover:bg-gray-50"
+                >
+                  <TestTube className="h-5 w-5 text-yellow-600" />
+                  <span>Test Payzink Connection</span>
                 </button>
                 
                 <button
@@ -1103,6 +1137,243 @@ const AdminPanel: React.FC = () => {
                 
                 <button
                   onClick={() => testConnection('paypal')}
+                  className="flex items-center space-x-2 border border-gray-300 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-50"
+                >
+                  <TestTube className="h-4 w-4" />
+                  <span>Test Connection</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Payzink Settings */}
+            <div className="bg-white rounded-lg shadow p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center space-x-3">
+                  <h2 className="text-xl font-semibold text-gray-900">Payzink Configuration</h2>
+                  <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${
+                    paymentSettings.payzink_mode === 'production'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-blue-100 text-blue-800'
+                  }`}>
+                    {paymentSettings.payzink_mode === 'production' ? 'LIVE' : 'SANDBOX'}
+                  </span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="checkbox"
+                    id="payzink_enabled"
+                    checked={paymentSettings.payzink_enabled}
+                    onChange={(e) => setPaymentSettings(prev => ({
+                      ...prev,
+                      payzink_enabled: e.target.checked
+                    }))}
+                    className="h-4 w-4 text-brand-accent focus:ring-brand-accent border-gray-300 rounded"
+                  />
+                  <label htmlFor="payzink_enabled" className="text-sm font-medium text-gray-700">
+                    Enable Payzink
+                  </label>
+                </div>
+              </div>
+
+              {payzinkKeyMismatch && (
+                <div className="mb-6 flex items-start space-x-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  <span>
+                    API key prefix does not match <strong>{paymentSettings.payzink_mode}</strong> mode. Use{' '}
+                    <code>pk_live_</code>/<code>sk_live_</code> for Production or{' '}
+                    <code>pk_test_</code>/<code>sk_test_</code> for Sandbox.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Environment Mode
+                  </label>
+                  <select
+                    value={paymentSettings.payzink_mode}
+                    onChange={(e) => setPaymentSettings(prev => ({
+                      ...prev,
+                      payzink_mode: e.target.value
+                    }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-accent focus:border-brand-accent bg-white"
+                  >
+                    <option value="sandbox">Sandbox (Test — merchant-dev.payzink.com)</option>
+                    <option value="production">Production (Live — merchant.payzink.com)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Publishable Key
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentSettings.payzink_publishable_key}
+                    onChange={(e) => setPaymentSettings(prev => ({
+                      ...prev,
+                      payzink_publishable_key: e.target.value
+                    }))}
+                    placeholder={paymentSettings.payzink_mode === 'production' ? 'pk_live_...' : 'pk_test_...'}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-accent focus:border-brand-accent"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Secret Key
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showSecrets.payzink_secret ? 'text' : 'password'}
+                      value={paymentSettings.payzink_secret_key}
+                      onChange={(e) => setPaymentSettings(prev => ({
+                        ...prev,
+                        payzink_secret_key: e.target.value
+                      }))}
+                      placeholder={paymentSettings.payzink_mode === 'production' ? 'sk_live_...' : 'sk_test_...'}
+                      className="w-full px-3 py-2 pr-12 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-accent focus:border-brand-accent"
+                    />
+                    <div className="absolute inset-y-0 right-0 flex items-center pr-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleSecretVisibility('payzink_secret')}
+                        className="text-gray-400 hover:text-gray-600"
+                      >
+                        {showSecrets.payzink_secret ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Webhook Secret (optional)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showSecrets.payzink_webhook ? 'text' : 'password'}
+                      value={paymentSettings.payzink_webhook_secret}
+                      onChange={(e) => setPaymentSettings(prev => ({
+                        ...prev,
+                        payzink_webhook_secret: e.target.value
+                      }))}
+                      placeholder="Leave blank to use Secret Key"
+                      className="w-full px-3 py-2 pr-12 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-accent focus:border-brand-accent"
+                    />
+                    <div className="absolute inset-y-0 right-0 flex items-center pr-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleSecretVisibility('payzink_webhook')}
+                        className="text-gray-400 hover:text-gray-600"
+                      >
+                        {showSecrets.payzink_webhook ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Leave blank to verify webhooks using your Secret Key per Payzink docs
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Webhook URL
+                  </label>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      value={generateWebhookUrl('payzink')}
+                      readOnly
+                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(generateWebhookUrl('payzink'))}
+                      className="p-2 text-gray-400 hover:text-gray-600"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Add this URL to your Payzink webhook endpoints
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Callback URL
+                  </label>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      value={generatePayzinkCallbackUrl()}
+                      readOnly
+                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(generatePayzinkCallbackUrl())}
+                      className="p-2 text-gray-400 hover:text-gray-600"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Customers return here after Payzink hosted checkout
+                  </p>
+                </div>
+              </div>
+
+              {testResults.payzink && (
+                <div className="mt-4">
+                  {testResults.payzink.testing ? (
+                    <div className="flex items-center space-x-2 text-sm text-blue-600">
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>Testing Payzink connection...</span>
+                    </div>
+                  ) : testResults.payzink.success !== undefined && (
+                    <div className={`flex items-center space-x-2 text-sm ${
+                      testResults.payzink.success ? 'text-green-600' : 'text-red-600'
+                    }`}>
+                      {testResults.payzink.success ? (
+                        <CheckCircle className="h-4 w-4 flex-shrink-0" />
+                      ) : (
+                        <XCircle className="h-4 w-4 flex-shrink-0" />
+                      )}
+                      <span>{testResults.payzink.message}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-6 flex items-center space-x-4">
+                <button
+                  onClick={() => saveSettings({
+                    payzink_enabled: paymentSettings.payzink_enabled,
+                    payzink_mode: paymentSettings.payzink_mode,
+                    payzink_publishable_key: paymentSettings.payzink_publishable_key,
+                    payzink_secret_key: paymentSettings.payzink_secret_key,
+                    payzink_webhook_secret: paymentSettings.payzink_webhook_secret
+                  }, 'payment')}
+                  disabled={saveStatus === 'saving'}
+                  className="flex items-center space-x-2 bg-brand-accent text-brand-dark px-4 py-2 rounded-md hover:bg-yellow-400 disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>{saveStatus === 'saving' ? 'Saving...' : 'Save Payzink Settings'}</span>
+                </button>
+                
+                <button
+                  onClick={() => testConnection('payzink')}
                   className="flex items-center space-x-2 border border-gray-300 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-50"
                 >
                   <TestTube className="h-4 w-4" />

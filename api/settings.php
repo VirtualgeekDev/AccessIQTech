@@ -10,6 +10,7 @@ require_once '../config/database.php';
 require_once '../middleware/auth.php';
 require_once '../config/security.php';
 require_once (file_exists(__DIR__ . '/../config/payzink.php') ? __DIR__ . '/../config/payzink.php' : __DIR__ . '/../backend/config/payzink.php');
+require_once (file_exists(__DIR__ . '/../services/PayzinkService.php') ? __DIR__ . '/../services/PayzinkService.php' : __DIR__ . '/../backend/services/PayzinkService.php');
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -37,6 +38,21 @@ try {
     if ($category === 'public-settings') {
         handleGetPublicSettings();
         exit();
+    }
+
+    // Handle payment gateway connection tests before standard GET/PUT routing
+    if (isset($_GET['test'])) {
+        switch ($_GET['test']) {
+            case 'stripe':
+                handleTestStripeConnection();
+                exit();
+            case 'paypal':
+                handleTestPayPalConnection();
+                exit();
+            case 'payzink':
+                handleTestPayzinkConnection();
+                exit();
+        }
     }
 
     switch ($_SERVER['REQUEST_METHOD']) {
@@ -156,26 +172,48 @@ function handleUpdateSettings($category = null) {
             return;
         }
         
+        $payzinkSettingDefaults = [
+            'payzink_enabled' => ['type' => 'boolean', 'is_encrypted' => 0, 'description' => 'Enable Payzink Hosted Checkout payment method'],
+            'payzink_mode' => ['type' => 'string', 'is_encrypted' => 0, 'description' => 'Payzink environment mode (sandbox or production)'],
+            'payzink_publishable_key' => ['type' => 'string', 'is_encrypted' => 0, 'description' => 'Payzink publishable API key'],
+            'payzink_secret_key' => ['type' => 'string', 'is_encrypted' => 1, 'description' => 'Payzink secret API key (encrypted)'],
+            'payzink_webhook_secret' => ['type' => 'string', 'is_encrypted' => 1, 'description' => 'Optional Payzink webhook signing secret (encrypted)'],
+        ];
+
         $updatedSettings = [];
         $errors = [];
         
         foreach ($input as $key => $value) {
-            // Validate setting key exists
+            // Validate setting key exists (or auto-provision known Payzink keys)
             $stmt = $db->query(
                 "SELECT setting_key, setting_type, is_encrypted FROM settings WHERE setting_key = ?",
                 [$key]
             );
             
             $setting = $stmt->fetch();
+            $needsInsert = false;
             
             if (!$setting) {
-                $errors[$key] = 'Setting does not exist';
-                continue;
+                if (isset($payzinkSettingDefaults[$key])) {
+                    $setting = [
+                        'setting_key' => $key,
+                        'setting_type' => $payzinkSettingDefaults[$key]['type'],
+                        'is_encrypted' => $payzinkSettingDefaults[$key]['is_encrypted'],
+                    ];
+                    $needsInsert = true;
+                } else {
+                    $errors[$key] = 'Setting does not exist';
+                    continue;
+                }
+            }
+            
+            if (strpos($key, 'payzink_') === 0 && is_string($value)) {
+                $value = trim($value);
             }
             
             // Validate value based on type
             $validatedValue = validateSettingValue($value, $setting['setting_type'], $key);
-            if ($validatedValue === false) {
+            if ($validatedValue === false && $setting['setting_type'] !== 'boolean') {
                 $errors[$key] = 'Invalid value for setting type';
                 continue;
             }
@@ -201,11 +239,24 @@ function handleUpdateSettings($category = null) {
                 $storageValue = $security->encrypt($storageValue);
             }
             
-            // Update setting
-            $updateStmt = $db->query(
-                "UPDATE settings SET setting_value = ?, updated_at = NOW() WHERE setting_key = ?",
-                [$storageValue, $key]
-            );
+            // Insert or update setting
+            if ($needsInsert) {
+                $db->query(
+                    "INSERT INTO settings (setting_key, setting_value, setting_type, is_encrypted, description, updated_at) VALUES (?, ?, ?, ?, ?, NOW())",
+                    [
+                        $key,
+                        $storageValue,
+                        $setting['setting_type'],
+                        (int)$setting['is_encrypted'],
+                        $payzinkSettingDefaults[$key]['description']
+                    ]
+                );
+            } else {
+                $db->query(
+                    "UPDATE settings SET setting_value = ?, updated_at = NOW() WHERE setting_key = ?",
+                    [$storageValue, $key]
+                );
+            }
             
             $updatedSettings[] = $key;
         }
@@ -341,6 +392,9 @@ function validateSettingValue($value, $type, $key) {
                     
                 case 'google_analytics_id':
                     return empty($value) || preg_match('/^(G-|UA-|GT-)/', $value);
+
+                case 'payzink_mode':
+                    return in_array(strtolower(trim($value)), ['sandbox', 'production'], true) ? strtolower(trim($value)) : false;
                     
                 default:
                     return true;
@@ -348,15 +402,46 @@ function validateSettingValue($value, $type, $key) {
     }
 }
 
-// Test connection endpoints for payment gateways
-if (isset($_GET['test']) && $_GET['test'] === 'stripe') {
-    handleTestStripeConnection();
-    exit();
-}
+function handleTestPayzinkConnection() {
+    global $db, $security;
 
-if (isset($_GET['test']) && $_GET['test'] === 'paypal') {
-    handleTestPayPalConnection();
-    exit();
+    $admin = requireAdmin();
+
+    try {
+        $config = PayzinkConfig::load($db, $security);
+
+        if (!empty($config['key_mode_mismatch'])) {
+            echo json_encode([
+                'success' => false,
+                'message' => 'Payzink API key prefix does not match selected mode (' . $config['mode'] . '). Use pk_live_/sk_live_ for production or pk_test_/sk_test_ for sandbox.'
+            ]);
+            return;
+        }
+
+        if (empty($config['publishable_key']) || empty($config['secret_key'])) {
+            echo json_encode([
+                'success' => false,
+                'message' => 'Please enter and save both your Payzink Publishable Key and Secret Key before testing.'
+            ]);
+            return;
+        }
+
+        $service = new PayzinkService($db, $security, $config);
+        $service->getAccessToken(true);
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Payzink (' . $config['mode'] . ') connection test successful! Access token acquired.',
+            'mode' => $config['mode'],
+            'api_base_url' => $config['api_base_url']
+        ]);
+    } catch (Exception $e) {
+        error_log('Payzink connection test failed: ' . $e->getMessage());
+        echo json_encode([
+            'success' => false,
+            'message' => $e->getMessage()
+        ]);
+    }
 }
 
 function handleTestStripeConnection() {

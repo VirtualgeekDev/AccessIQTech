@@ -90,4 +90,7 @@ CREATE TABLE IF NOT EXISTS `payzink_transactions` (
 -- Uses INSERT IGNORE so existing settings are never overwritten.
 INSERT IGNORE INTO `settings` (`setting_key`, `setting_value`, `setting_type`, `is_encrypted`, `description`) VALUES
   ('payzink_enabled', 'false', 'boolean', 0, 'Enable Payzink Hosted Checkout payment method'),
-  ('payzink_mode', 'sandbox', 'string', 0, 'Payzink environment mode (sandbox or production)');
+  ('payzink_mode', 'sandbox', 'string', 0, 'Payzink environment mode (sandbox or production)'),
+  ('payzink_publishable_key', '', 'string', 0, 'Payzink publishable API key'),
+  ('payzink_secret_key', '', 'string', 1, 'Payzink secret API key (encrypted)'),
+  ('payzink_webhook_secret', '', 'string', 1, 'Optional Payzink webhook signing secret (encrypted)');
