@@ -35,7 +35,7 @@ if (!function_exists('payzinkLoadEnvFile')) {
             ) {
                 $value = substr($value, 1, -1);
             }
-            if ($key !== '' && !isset($_ENV[$key]) && getenv($key) === false) {
+            if ($key !== '') {
                 $_ENV[$key] = $value;
             }
         }
@@ -44,12 +44,12 @@ if (!function_exists('payzinkLoadEnvFile')) {
 
 if (!function_exists('payzinkEnv')) {
     function payzinkEnv($key, $default = '') {
+        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+            return $_ENV[$key];
+        }
         $val = getenv($key);
         if ($val !== false && $val !== '') {
             return $val;
-        }
-        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
-            return $_ENV[$key];
         }
         if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
             return $_SERVER[$key];

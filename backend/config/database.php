@@ -3,7 +3,7 @@
  * Database Configuration
  */
 
-// Load environment variables if .env file exists (do not overwrite real server env vars)
+// Load environment variables if .env file exists (.env takes precedence over stale server env vars)
 foreach ([__DIR__ . '/../../.env', __DIR__ . '/../../../.env'] as $envFilePath) {
     if (!is_readable($envFilePath)) {
         continue;
@@ -23,7 +23,7 @@ foreach ([__DIR__ . '/../../.env', __DIR__ . '/../../../.env'] as $envFilePath) 
         ) {
             $value = substr($value, 1, -1);
         }
-        if ($key !== '' && !isset($_ENV[$key]) && getenv($key) === false) {
+        if ($key !== '') {
             $_ENV[$key] = $value;
         }
     }
@@ -32,12 +32,12 @@ foreach ([__DIR__ . '/../../.env', __DIR__ . '/../../../.env'] as $envFilePath) 
 
 if (!function_exists('dbEnvValue')) {
     function dbEnvValue($key, $default = null) {
+        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+            return $_ENV[$key];
+        }
         $val = getenv($key);
         if ($val !== false && $val !== '') {
             return $val;
-        }
-        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
-            return $_ENV[$key];
         }
         if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
             return $_SERVER[$key];
