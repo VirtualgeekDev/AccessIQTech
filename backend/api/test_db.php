@@ -68,15 +68,62 @@ try {
     ], JSON_PRETTY_PRINT);
     
 } catch (Exception $e) {
+    $diag = [
+        'php_version' => phpversion(),
+        'pdo_loaded' => extension_loaded('pdo'),
+        'pdo_mysql_loaded' => extension_loaded('pdo_mysql'),
+        'password_set' => isset($_ENV['DB_PASS']) && $_ENV['DB_PASS'] !== '',
+        'db_port' => $_ENV['DB_PORT'] ?? '',
+        'db_charset' => $_ENV['DB_CHARSET'] ?? 'utf8mb4',
+        'has_database_url' => !empty($_ENV['DATABASE_URL']),
+    ];
+
+    $host = $_ENV['DB_HOST'] ?? 'localhost';
+    $port = $_ENV['DB_PORT'] ?? '';
+    $dbname = $_ENV['DB_NAME'] ?? 'accessiq_tech';
+    $user = $_ENV['DB_USER'] ?? 'root';
+    $pass = $_ENV['DB_PASS'] ?? '';
+    $charset = $_ENV['DB_CHARSET'] ?? 'utf8mb4';
+
+    if (extension_loaded('pdo_mysql')) {
+        $dsn = "mysql:host={$host}" . ($port && ctype_digit((string)$port) ? ";port={$port}" : '') . ";dbname={$dbname};charset={$charset}";
+        try {
+            new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $diag['direct_connect'] = 'passed';
+        } catch (PDOException $pe) {
+            $msg = $pe->getMessage();
+            if ($pass !== '') {
+                $msg = str_replace($pass, '[REDACTED]', $msg);
+            }
+            $diag['sqlstate'] = $pe->getCode();
+            $diag['driver_code'] = $pe->errorInfo[1] ?? null;
+            $diag['pdo_error'] = $msg;
+        }
+        if ($host === 'localhost') {
+            $tcpDsn = "mysql:host=127.0.0.1" . ($port && ctype_digit((string)$port) ? ";port={$port}" : '') . ";dbname={$dbname};charset={$charset}";
+            try {
+                new PDO($tcpDsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                $diag['tcp_127_0_0_1'] = 'passed';
+            } catch (PDOException $pe2) {
+                $msg2 = $pe2->getMessage();
+                if ($pass !== '') {
+                    $msg2 = str_replace($pass, '[REDACTED]', $msg2);
+                }
+                $diag['tcp_127_0_0_1'] = $msg2;
+            }
+        }
+    }
+
     http_response_code(500);
     echo json_encode([
         'success' => false,
         'error' => $e->getMessage(),
         'database_config' => [
-            'host' => $_ENV['DB_HOST'] ?? 'localhost',
-            'database' => $_ENV['DB_NAME'] ?? 'accessiq_tech',
-            'user' => $_ENV['DB_USER'] ?? 'root'
+            'host' => $host,
+            'database' => $dbname,
+            'user' => $user
         ],
+        'diagnostics' => $diag,
         'timestamp' => date('Y-m-d H:i:s')
     ], JSON_PRETTY_PRINT);
 }
