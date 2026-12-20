@@ -20,9 +20,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-$security = SecurityManager::getInstance();
-$db = Database::getInstance();
-
 // Parse the request path to determine the action
 $requestUri = $_SERVER['REQUEST_URI'];
 $path = parse_url($requestUri, PHP_URL_PATH);
@@ -35,6 +32,9 @@ if (count($pathParts) > 2 && is_numeric(end($pathParts))) {
 }
 
 try {
+    $security = SecurityManager::getInstance();
+    $db = Database::getInstance();
+
     switch ($_SERVER['REQUEST_METHOD']) {
         case 'GET':
             handleGetPlans();

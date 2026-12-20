@@ -4,8 +4,11 @@
  */
 
 // Load environment variables if .env file exists (do not overwrite real server env vars)
-if (file_exists(__DIR__ . '/../../.env')) {
-    $lines = file(__DIR__ . '/../../.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+foreach ([__DIR__ . '/../../.env', __DIR__ . '/../../../.env'] as $envFilePath) {
+    if (!is_readable($envFilePath)) {
+        continue;
+    }
+    $lines = file($envFilePath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
         $trimmed = trim($line);
         if ($trimmed === '' || strpos($trimmed, '#') === 0 || strpos($trimmed, '=') === false) {
@@ -24,6 +27,7 @@ if (file_exists(__DIR__ . '/../../.env')) {
             $_ENV[$key] = $value;
         }
     }
+    break;
 }
 
 if (!function_exists('dbEnvValue')) {

@@ -21,9 +21,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-$security = SecurityManager::getInstance();
-$db = Database::getInstance();
-
 // Parse the request path to determine the action
 $requestUri = $_SERVER['REQUEST_URI'];
 $path = parse_url($requestUri, PHP_URL_PATH);
@@ -32,13 +29,16 @@ $pathParts = explode('/', trim($path, '/'));
 // Extract category from URL (e.g., /api/settings/payment -> payment)
 $category = end($pathParts);
 
-// Handle public settings endpoint (no auth required)
-if ($category === 'public-settings') {
-    handleGetPublicSettings();
-    exit();
-}
-
 try {
+    $security = SecurityManager::getInstance();
+    $db = Database::getInstance();
+
+    // Handle public settings endpoint (no auth required)
+    if ($category === 'public-settings') {
+        handleGetPublicSettings();
+        exit();
+    }
+
     switch ($_SERVER['REQUEST_METHOD']) {
         case 'GET':
             handleGetSettings($category);
