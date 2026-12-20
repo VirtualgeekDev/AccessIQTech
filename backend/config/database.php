@@ -54,9 +54,11 @@ if (!function_exists('dbEnvValue')) {
 
 class Database {
     private static $instance = null;
+    public static $lastError = null;
     private $connection;
     
     private function __construct() {
+        self::$lastError = null;
         $host = dbEnvValue('DB_HOST');
         $port = dbEnvValue('DB_PORT');
         $dbname = dbEnvValue('DB_NAME');
@@ -110,10 +112,14 @@ class Database {
             }
         }
         
-        $host = $host ?: 'localhost';
-        $dbname = $dbname ?: 'accessiq_tech';
-        $username = $username ?: 'root';
-        $password = $password !== null ? $password : '';
+        $host = trim((string)($host ?: 'localhost'), " \t\n\r\0\x0B\"'");
+        $dbname = trim((string)($dbname ?: 'accessiq_tech'), " \t\n\r\0\x0B\"'");
+        $username = trim((string)($username ?: 'root'), " \t\n\r\0\x0B\"'");
+        $password = $password !== null ? (string)$password : '';
+        $charset = trim((string)($charset ?: 'utf8mb4'), " \t\n\r\0\x0B\"'");
+        if (!preg_match('/^[a-zA-Z0-9_]+$/', $charset)) {
+            $charset = 'utf8mb4';
+        }
         
         $dsn = "mysql:host={$host}";
         if (!empty($port) && ctype_digit((string)$port)) {
@@ -125,13 +131,20 @@ class Database {
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
-            PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES {$charset}"
         ];
+        if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+            $options[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES {$charset}";
+        }
         
         try {
             $this->connection = new PDO($dsn, $username, $password, $options);
         } catch (PDOException $e) {
-            error_log("Database connection failed: " . $e->getMessage());
+            $msg = $e->getMessage();
+            if ($password !== '') {
+                $msg = str_replace($password, '[REDACTED]', $msg);
+            }
+            self::$lastError = $msg;
+            error_log("Database connection failed: " . $msg);
             throw new Exception("Database connection failed");
         }
     }

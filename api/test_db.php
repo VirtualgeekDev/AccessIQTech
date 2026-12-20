@@ -85,6 +85,23 @@ try {
     $pass = $_ENV['DB_PASS'] ?? '';
     $charset = $_ENV['DB_CHARSET'] ?? 'utf8mb4';
 
+    $sources = [];
+    foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'DB_CHARSET', 'DATABASE_URL'] as $k) {
+        $gv = getenv($k);
+        $sv = $_SERVER[$k] ?? null;
+        $ev = $_ENV[$k] ?? null;
+        $sources[$k] = [
+            'in_env' => $ev !== null && $ev !== '',
+            'in_getenv' => $gv !== false && $gv !== '',
+            'in_server' => $sv !== null && $sv !== '',
+            'getenv_matches_env' => ($gv !== false && $gv !== '' && $ev !== null && $ev !== '') ? ($gv === $ev) : null,
+            'server_matches_env' => ($sv !== null && $sv !== '' && $ev !== null && $ev !== '') ? ($sv === $ev) : null,
+        ];
+    }
+
+    $diag['database_last_error'] = Database::$lastError;
+    $diag['env_sources'] = $sources;
+
     if (extension_loaded('pdo_mysql')) {
         $dsn = "mysql:host={$host}" . ($port && ctype_digit((string)$port) ? ";port={$port}" : '') . ";dbname={$dbname};charset={$charset}";
         try {
@@ -98,6 +115,24 @@ try {
             $diag['sqlstate'] = $pe->getCode();
             $diag['driver_code'] = $pe->errorInfo[1] ?? null;
             $diag['pdo_error'] = $msg;
+        }
+        try {
+            $opts = [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ];
+            if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+                $opts[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES {$charset}";
+            }
+            new PDO($dsn, $user, $pass, $opts);
+            $diag['pdo_with_db_options'] = 'passed';
+        } catch (PDOException $peOpt) {
+            $msgOpt = $peOpt->getMessage();
+            if ($pass !== '') {
+                $msgOpt = str_replace($pass, '[REDACTED]', $msgOpt);
+            }
+            $diag['pdo_with_db_options'] = $msgOpt;
         }
         if ($host === 'localhost') {
             $tcpDsn = "mysql:host=127.0.0.1" . ($port && ctype_digit((string)$port) ? ";port={$port}" : '') . ";dbname={$dbname};charset={$charset}";
